@@ -1044,6 +1044,41 @@ BOOST_FIXTURE_TEST_CASE(ccoins_flush_behavior, FlushTest)
     }
 }
 
+BOOST_FIXTURE_TEST_CASE(coins_ibd_reserve, FlushTest)
+{
+    CCoinsViewDB db{{.path = {}, .cache_bytes = 1_MiB, .memory_only = true}, {}};
+    CCoinsViewCacheTest cache{&db};
+    const auto tip{m_rng.rand256()};
+    const Txid txid{Txid::FromUint256(m_rng.rand256())};
+    cache.SetBestBlock(tip);
+    const auto empty_buckets{cache.map().bucket_count()};
+    cache.ReserveForIBD(64_MiB);
+    BOOST_CHECK_EQUAL(cache.map().bucket_count(), empty_buckets);
+
+    constexpr uint32_t COUNT{65536};
+    for (uint32_t i{0}; i < COUNT; ++i) {
+        cache.AddCoin({txid, i}, Coin{CTxOut{i, CScript{} << OP_TRUE}, 1, false}, /*possible_overwrite=*/false);
+    }
+    const auto before{cache.map().bucket_count()};
+    cache.ReserveForIBD(1_MiB);
+    BOOST_CHECK_EQUAL(cache.map().bucket_count(), before);
+    cache.ReserveForIBD(64_MiB);
+    const auto after{cache.map().bucket_count()};
+    BOOST_CHECK_GE(after, before);
+    BOOST_CHECK_GE(after, 64_MiB / 112);
+    cache.ReserveForIBD(64_MiB);
+    BOOST_CHECK_EQUAL(cache.map().bucket_count(), after);
+    BOOST_CHECK_EQUAL(cache.GetCacheSize(), COUNT);
+    BOOST_CHECK_EQUAL(cache.GetDirtyCount(), COUNT);
+    cache.SanityCheck();
+    cache.Flush();
+    BOOST_CHECK(db.GetBestBlock() == tip);
+    for (uint32_t i{0}; i < COUNT; ++i) {
+        const auto coin{db.GetCoin({txid, i})};
+        BOOST_REQUIRE(coin && coin->out.nValue == i);
+    }
+}
+
 BOOST_FIXTURE_TEST_CASE(coins_db_leveldb_layout, FlushTest)
 {
     auto level2_files{[](CCoinsViewDB& base) {

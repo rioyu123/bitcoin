@@ -12,6 +12,7 @@
 #include <util/threadpool.h>
 #include <util/trace.h>
 
+#include <algorithm>
 #include <ranges>
 #include <unordered_set>
 
@@ -313,6 +314,22 @@ void CCoinsViewCache::Uncache(const COutPoint& hash)
                (bool)it->second.coin.IsCoinBase());
         cacheCoins.erase(it);
     }
+}
+
+void CCoinsViewCache::ReserveForIBD(size_t budget)
+{
+    // Wait for a growing cache before committing memory. Avoid a large
+    // rehash when a populated cache enters IBD again.
+    static constexpr size_t WARMUP_ENTRIES{1U << 16};
+    if (cacheCoins.size() < WARMUP_ENTRIES || cacheCoins.size() >= 2 * WARMUP_ENTRIES) return;
+
+    // Request one bucket per 112 bytes of budget. On 64-bit systems this
+    // targets 1/14 of the budget for bucket pointers, up to 128 MiB before
+    // library-specific rounding. DynamicMemoryUsage accounts for the actual
+    // bucket count. Nodes are still allocated on demand.
+    static constexpr size_t MAX_ENTRIES{1U << 24};
+    const size_t target{std::min(budget / 112, MAX_ENTRIES)};
+    if (cacheCoins.bucket_count() < target) cacheCoins.reserve(target);
 }
 
 unsigned int CCoinsViewCache::GetCacheSize() const {

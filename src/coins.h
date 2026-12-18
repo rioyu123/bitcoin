@@ -559,6 +559,9 @@ public:
     //! Size of the cache (in number of transaction outputs)
     unsigned int GetCacheSize() const;
 
+    //! Pre-size only the bucket array after the IBD cache starts to grow.
+    void ReserveForIBD(size_t budget);
+
     //! Number of dirty cache entries (transaction outputs)
     size_t GetDirtyCount() const noexcept { return m_dirty_count; }
 
